@@ -74,6 +74,7 @@ class InvariantChecker:
                 continue
             claimants = self._leaders_by_term.setdefault(node.current_term, set())
             claimants.add(node.node_id)
+
             if len(claimants) > 1:
                 violations.append(
                     Violation(
@@ -90,6 +91,7 @@ class InvariantChecker:
                 continue
             key = (node.node_id, node.current_term)
             remembered = self._leader_logs.get(key)
+
             if remembered is not None and not _is_prefix(remembered, node.log):
                 violations.append(
                     Violation(
@@ -100,6 +102,7 @@ class InvariantChecker:
                         ),
                     )
                 )
+
             self._leader_logs[key] = node.log
         return violations
 
@@ -115,6 +118,7 @@ class InvariantChecker:
             ]
             if not agreed:
                 continue
+
             index = max(agreed)
             divergence = _first_divergence_through(first_entries, second_entries, index)
             if divergence is not None:
@@ -133,6 +137,7 @@ class InvariantChecker:
     def _check_leader_completeness(self, cluster: ClusterState) -> list[Violation]:
         violations: list[Violation] = []
         self._record_commits(cluster)
+
         for node in cluster.nodes:
             if node.role is not Role.LEADER:
                 continue
@@ -140,6 +145,7 @@ class InvariantChecker:
                 if node.current_term <= known.term:
                     continue
                 held = _entry_at(node.log, index)
+
                 if held != known.entry:
                     violations.append(
                         Violation(
@@ -155,6 +161,7 @@ class InvariantChecker:
 
     def _record_commits(self, cluster: ClusterState) -> None:
         quorum = len(cluster.nodes) // 2 + 1
+
         for leader in cluster.nodes:
             if leader.role is not Role.LEADER:
                 continue
@@ -166,6 +173,7 @@ class InvariantChecker:
                 )
                 if holders < quorum:
                     continue
+
                 for prior in leader.log:
                     if prior.index > entry.index or prior.index in self._committed:
                         continue
@@ -187,6 +195,7 @@ def _entry_at(log: tuple[LogEntry, ...], index: int) -> LogEntry | None:
 
 def _entries_by_index(log: tuple[LogEntry, ...]) -> dict[int, LogEntry]:
     entries: dict[int, LogEntry] = {}
+
     for entry in log:
         entries.setdefault(entry.index, entry)
     return entries

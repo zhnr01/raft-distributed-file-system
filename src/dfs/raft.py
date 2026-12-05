@@ -40,6 +40,7 @@ class RaftNode:
                 "heartbeat_interval must be well below the election timeout, "
                 "or a live leader cannot stop followers from campaigning"
             )
+
         self._node_id = node_id
         self._peers = peers
         self._clock = clock
@@ -105,9 +106,11 @@ class RaftNode:
     def submit(self, command: bytes) -> int:
         if self._role is not Role.LEADER:
             raise ValueError(f"node {self._node_id} cannot accept commands as {self._role.value}")
+
         entry = LogEntry(term=self._current_term, index=self._last_log_index() + 1, command=command)
         self._log = (*self._log, entry)
         self._persist()
+
         self._replicate()
         return entry.index
 
@@ -120,6 +123,7 @@ class RaftNode:
         prev_log_index = next_index - 1
         prev_log_term = self._term_at(prev_log_index)
         entries = tuple(entry for entry in self._log if entry.index >= next_index)
+
         message = AppendEntries(
             term=self._current_term,
             leader_id=self._node_id,
@@ -167,6 +171,7 @@ class RaftNode:
     def _start_election_timer(self) -> None:
         if self._election_timer is not None:
             self._election_timer.cancel()
+
         delay = self._random.randint(self._timeout_min, self._timeout_max)
         self._election_timer = self._clock.schedule(delay, self._on_election_timeout)
 
@@ -178,11 +183,13 @@ class RaftNode:
         self._current_term += 1
         self._voted_for = self._node_id
         self._persist()
+
         self._votes = {self._node_id}
         self._start_election_timer()
         if len(self._votes) >= self._quorum():
             self._become_leader()
             return
+
         request = RequestVote(
             term=self._current_term,
             candidate_id=self._node_id,
@@ -197,9 +204,11 @@ class RaftNode:
         if self._election_timer is not None:
             self._election_timer.cancel()
             self._election_timer = None
+
         last = self._last_log_index()
         self._next_index = dict.fromkeys(self._peers, last + 1)
         self._match_index = dict.fromkeys(self._peers, 0)
+
         self._broadcast_heartbeat()
         self._schedule_heartbeat()
 
@@ -219,6 +228,7 @@ class RaftNode:
             self._current_term = term
             self._voted_for = None
             self._persist()
+
         self._role = Role.FOLLOWER
         self._votes = set()
 
@@ -250,6 +260,7 @@ class RaftNode:
             return self._answer_vote(request.candidate_id, self._refuse_vote())
         if request.term > self._current_term:
             self._become_follower(request.term)
+
         already_voted_for_someone_else = (
             self._voted_for is not None and self._voted_for != request.candidate_id
         )
@@ -257,6 +268,7 @@ class RaftNode:
             return self._answer_vote(request.candidate_id, self._refuse_vote())
         if not self._candidate_log_is_at_least_as_current(request):
             return self._answer_vote(request.candidate_id, self._refuse_vote())
+
         self._voted_for = request.candidate_id
         self._persist()
         self._start_election_timer()
@@ -306,8 +318,10 @@ class RaftNode:
             )
         if message.term > self._current_term:
             self._become_follower(message.term)
+
         self._role = Role.FOLLOWER
         self._start_election_timer()
+
         if not self._predecessor_matches(message):
             return self._answer_leader(
                 message.leader_id,
@@ -322,6 +336,7 @@ class RaftNode:
         self._store_entries(message)
         self._persist()
         self._adopt_leader_commit(message)
+
         return self._answer_leader(
             message.leader_id,
             AppendEntriesResponse(
@@ -343,6 +358,7 @@ class RaftNode:
 
     def _store_entries(self, message: AppendEntries) -> None:
         by_index = {entry.index: entry for entry in self._log}
+
         for incoming in message.entries:
             existing = by_index.get(incoming.index)
             if existing is not None and existing.term != incoming.term:
@@ -350,6 +366,7 @@ class RaftNode:
                     index: entry for index, entry in by_index.items() if index < incoming.index
                 }
             by_index[incoming.index] = incoming
+
         self._log = tuple(by_index[index] for index in sorted(by_index))
 
     def _adopt_leader_commit(self, message: AppendEntries) -> None:
@@ -370,6 +387,7 @@ class RaftNode:
         if self._role is not Role.LEADER or response.term < self._current_term:
             return
         peer = response.voter_id
+
         if response.success:
             self._match_index[peer] = max(
                 self._match_index.get(peer, 0), response.acknowledged_index
@@ -377,6 +395,7 @@ class RaftNode:
             self._next_index[peer] = self._match_index[peer] + 1
             self._advance_commit_index()
             return
+
         self._next_index[peer] = max(1, response.conflict_index)
         self._send_append_entries(peer)
 
