@@ -238,7 +238,10 @@ class Cluster:
         self.simulation.network.heal()
 
     def snapshot(self) -> ClusterState:
-        return ClusterState(nodes=tuple(self.nodes[name].state() for name in self.names))
+        return ClusterState(
+            nodes=tuple(self.nodes[name].state() for name in self.names),
+            cluster_size=len(self.names),
+        )
 
     def run(self, ticks: int) -> None:
         for _ in range(ticks):

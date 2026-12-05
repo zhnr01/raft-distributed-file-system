@@ -160,7 +160,7 @@ class InvariantChecker:
         return violations
 
     def _record_commits(self, cluster: ClusterState) -> None:
-        quorum = len(cluster.nodes) // 2 + 1
+        quorum = cluster.effective_cluster_size() // 2 + 1
 
         for leader in cluster.nodes:
             if leader.role is not Role.LEADER:

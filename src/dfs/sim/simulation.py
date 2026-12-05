@@ -105,18 +105,26 @@ class Simulation:
 
     def _require_complete_coverage(self, cluster: ClusterState) -> None:
         observed = {node.node_id for node in cluster.nodes}
-        registered = set(self._handlers)
-        missing = sorted(registered - observed)
+        registered_names = set(self._handlers)
+        missing = sorted(registered_names - observed)
         if missing:
             raise ValueError(
                 f"the observer omitted {missing} at t={self.clock.now()}; an incomplete "
                 "snapshot silently weakens every invariant"
             )
-        unknown = sorted(observed - registered)
+        unknown = sorted(observed - registered_names)
         if unknown:
             raise ValueError(
                 f"the observer reported {unknown} at t={self.clock.now()}, which are not "
                 "registered nodes"
+            )
+        registered = len(self._handlers)
+        reported = cluster.effective_cluster_size()
+        if reported != registered:
+            raise ValueError(
+                f"the observer reports a cluster of {reported} at t={self.clock.now()}, "
+                f"but {registered} nodes are registered; a quorum computed from a "
+                "snapshot size would be the wrong quorum"
             )
 
     def _dispatch(self, recipient: str, message: Message) -> None:

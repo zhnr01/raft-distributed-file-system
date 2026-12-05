@@ -91,3 +91,14 @@ def test_a_complete_observation_lets_the_invariants_run_clean() -> None:
     simulation.clock.schedule(10, lambda: None)
 
     assert simulation.step() is True
+
+
+def test_an_observation_that_disagrees_about_the_cluster_size_is_rejected() -> None:
+    simulation = Simulation(seed=1)
+    for name in ("n1", "n2"):
+        simulation.register(name, lambda message: None)
+    simulation.observe(lambda: ClusterState(nodes=(_node("n1"), _node("n2")), cluster_size=5))
+    simulation.clock.schedule(10, lambda: None)
+
+    with pytest.raises(ValueError, match="cluster of 5"):
+        simulation.step()

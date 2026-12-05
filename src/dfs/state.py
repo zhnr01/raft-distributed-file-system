@@ -82,6 +82,7 @@ class NodeState:
 @dataclass(frozen=True)
 class ClusterState:
     nodes: tuple[NodeState, ...]
+    cluster_size: int | None = None
 
     def __post_init__(self) -> None:
         seen: set[str] = set()
@@ -92,3 +93,17 @@ class ClusterState:
                     "cannot tell a node apart from itself"
                 )
             seen.add(node.node_id)
+        if self.cluster_size is not None:
+            _reject_non_integer("cluster_size", self.cluster_size)
+            if self.cluster_size < len(self.nodes):
+                raise ValueError(
+                    f"cluster_size {self.cluster_size} is smaller than the "
+                    f"{len(self.nodes)} observed nodes; the configuration cannot be "
+                    "smaller than what the observer saw"
+                )
+
+    def effective_cluster_size(self) -> int:
+        """The configuration size when the observer supplied it, otherwise the
+        observed node count. A quorum is a property of the cluster, so a
+        partial observation must not shrink it."""
+        return len(self.nodes) if self.cluster_size is None else self.cluster_size
