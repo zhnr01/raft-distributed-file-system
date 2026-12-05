@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 import pytest
 
 from dfs.invariants import Invariant, InvariantViolated
@@ -59,18 +61,25 @@ def test_run_until_checks_invariants_after_every_step() -> None:
         simulation.clock.schedule(delay, lambda: None)
     simulation.run_until(100)
 
-    assert checked_at == [10, 20, 30]
+    assert checked_at == [0, 10, 20, 30, 100]
 
 
 def test_a_violation_halts_the_run_at_the_offending_step() -> None:
     simulation = Simulation(seed=1)
-    leaders = iter(("n1", "n2", "n3"))
+    current = {"leader": "n1"}
     reached: list[int] = []
 
+    def promote_at(name: str) -> Callable[[], None]:
+        def promote() -> None:
+            current["leader"] = name
+            reached.append(simulation.clock.now())
+
+        return promote
+
     _register(simulation, *ROSTER)
-    simulation.observe(lambda: _leader_cluster(next(leaders), 4))
-    for delay in (10, 20, 30):
-        simulation.clock.schedule(delay, lambda: reached.append(simulation.clock.now()))
+    simulation.observe(lambda: _leader_cluster(current["leader"], 4))
+    for delay, name in ((10, "n1"), (20, "n2"), (30, "n3")):
+        simulation.clock.schedule(delay, promote_at(name))
 
     with pytest.raises(InvariantViolated) as error:
         simulation.run_until(100)
@@ -179,22 +188,24 @@ LEADER_COMPLETENESS_HISTORY = (
 
 
 @pytest.mark.parametrize(
-    ("invariant", "history"),
+    ("invariant", "history", "detected_at"),
     [
-        (Invariant.ELECTION_SAFETY, ELECTION_SAFETY_HISTORY),
-        (Invariant.LEADER_APPEND_ONLY, LEADER_APPEND_ONLY_HISTORY),
-        (Invariant.LOG_MATCHING, LOG_MATCHING_HISTORY),
-        (Invariant.LEADER_COMPLETENESS, LEADER_COMPLETENESS_HISTORY),
+        (Invariant.ELECTION_SAFETY, ELECTION_SAFETY_HISTORY, 10),
+        (Invariant.LEADER_APPEND_ONLY, LEADER_APPEND_ONLY_HISTORY, 10),
+        (Invariant.LOG_MATCHING, LOG_MATCHING_HISTORY, 0),
+        (Invariant.LEADER_COMPLETENESS, LEADER_COMPLETENESS_HISTORY, 10),
     ],
 )
 def test_every_invariant_halts_a_run_through_the_harness(
-    invariant: Invariant, history: tuple[ClusterState, ...]
+    invariant: Invariant, history: tuple[ClusterState, ...], detected_at: int
 ) -> None:
+    """The history advances one state per ten ticks; the observer is keyed by
+    virtual time, because the harness now also observes at t=0 and at the
+    deadline rather than exactly once per event."""
     simulation = Simulation(seed=7)
-    snapshots = iter(history)
 
     _register_history_nodes(simulation, history)
-    simulation.observe(lambda: next(snapshots))
+    simulation.observe(lambda: history[min(simulation.clock.now() // 10, len(history) - 1)])
     for delay in range(10, 10 * len(history) + 10, 10):
         simulation.clock.schedule(delay, lambda: None)
 
@@ -202,4 +213,4 @@ def test_every_invariant_halts_a_run_through_the_harness(
         simulation.run_until(500)
 
     assert error.value.violation.invariant is invariant
-    assert error.value.time == 10 * len(history)
+    assert error.value.time == detected_at

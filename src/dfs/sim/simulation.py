@@ -12,12 +12,36 @@ Observer = Callable[[], ClusterState]
 StopHandler = Callable[[], None]
 
 NETWORK_STREAM = "network"
+DEFAULT_EVENT_BUDGET = 100_000
+
+
+class EventBudgetExceeded(RuntimeError):
+    def __init__(self, budget: int, time: int) -> None:
+        super().__init__(
+            f"the event budget of {budget} was exceeded at t={time}; "
+            "a callback that keeps rescheduling itself is a runaway loop"
+        )
+        self.budget = budget
+        self.time = time
 
 
 class Simulation:
-    def __init__(self, seed: int, conditions: NetworkConditions | None = None) -> None:
+    def __init__(
+        self,
+        seed: int,
+        conditions: NetworkConditions | None = None,
+        event_budget: int = DEFAULT_EVENT_BUDGET,
+    ) -> None:
+        if isinstance(seed, bool) or not isinstance(seed, int):
+            raise TypeError(f"seed must be an integer, not {type(seed).__name__}")
+        if isinstance(event_budget, bool) or not isinstance(event_budget, int):
+            raise TypeError(f"event_budget must be an integer, not {type(event_budget).__name__}")
+        if event_budget <= 0:
+            raise ValueError("event_budget must be positive")
         self._seed = seed
         self._streams: dict[str, Random] = {}
+        self._event_budget = event_budget
+        self._events_fired = 0
         self.clock = SimClock()
         self.network = SimNetwork(
             self.clock, self.rng(NETWORK_STREAM), conditions, self._is_reachable
@@ -78,18 +102,24 @@ class Simulation:
     def step(self) -> bool:
         fired = self.clock.step()
         if fired:
+            self._events_fired += 1
+            if self._events_fired > self._event_budget:
+                raise EventBudgetExceeded(self._event_budget, self.clock.now())
             self._check_invariants()
         return fired
 
     def run_until(self, deadline: int) -> None:
         if deadline < self.clock.now():
             raise ValueError("deadline must not precede the current time")
+        self._events_fired = 0
+        self._check_invariants()
         while True:
             due = self.clock.next_due()
             if due is None or due > deadline:
                 break
             self.step()
         self.clock.advance(deadline - self.clock.now())
+        self._check_invariants()
 
     def _require_registered(self, name: str) -> None:
         if name not in self._handlers:
