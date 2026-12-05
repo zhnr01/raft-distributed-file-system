@@ -1,4 +1,6 @@
-from dfs.invariants import Invariant, InvariantChecker
+import pytest
+
+from dfs.invariants import CheckerReuseDetected, Invariant, InvariantChecker
 from dfs.state import ClusterState, LogEntry, NodeState, Role
 
 
@@ -330,3 +332,39 @@ def test_leader_completeness_catches_a_committed_entry_replaced_by_another_term(
     )
 
     assert [violation.invariant for violation in violations] == [Invariant.LEADER_COMPLETENESS]
+
+
+def _cluster_at(leader: str, term: int) -> tuple[NodeState, ...]:
+    return tuple(
+        NodeState(
+            node_id=name,
+            current_term=term,
+            role=Role.LEADER if name == leader else Role.FOLLOWER,
+            log=(),
+            commit_index=0,
+        )
+        for name in ("n1", "n2", "n3")
+    )
+
+
+def test_reusing_a_checker_across_runs_raises() -> None:
+    checker = InvariantChecker()
+    first_run = ClusterState(nodes=_cluster_at(leader="n1", term=4))
+    second_run = ClusterState(nodes=_cluster_at(leader="n2", term=1))
+
+    assert checker.check(first_run) == ()
+    assert InvariantChecker().check(second_run) == ()
+
+    with pytest.raises(CheckerReuseDetected) as raised:
+        checker.check(second_run)
+
+    assert raised.value.node_id == "n1"
+    assert raised.value.previous_term == 4
+    assert raised.value.observed_term == 1
+
+
+def test_a_checker_used_across_one_run_stays_silent() -> None:
+    checker = InvariantChecker()
+
+    for leader, term in (("n1", 1), ("n2", 2), ("n2", 3), ("n3", 4)):
+        assert checker.check(ClusterState(nodes=_cluster_at(leader, term))) == ()

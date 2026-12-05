@@ -28,19 +28,44 @@ class InvariantViolated(Exception):
         self.time = time
 
 
+class CheckerReuseDetected(ValueError):
+    def __init__(self, node_id: str, previous_term: int, observed_term: int) -> None:
+        super().__init__(
+            f"node {node_id} reported term {observed_term} after term {previous_term}; "
+            "a term never decreases within one run, so this checker is carrying history "
+            "from an earlier run — construct one InvariantChecker per run"
+        )
+        self.node_id = node_id
+        self.previous_term = previous_term
+        self.observed_term = observed_term
+
+
 class InvariantChecker:
     def __init__(self) -> None:
         self._leaders_by_term: dict[int, set[str]] = {}
         self._leader_logs: dict[tuple[str, int], tuple[LogEntry, ...]] = {}
         self._committed: dict[int, _Committed] = {}
+        self._highest_terms: dict[str, int] = {}
 
     def check(self, cluster: ClusterState) -> tuple[Violation, ...]:
+        self._require_terms_do_not_go_backwards(cluster)
         violations: list[Violation] = []
         violations.extend(self._check_election_safety(cluster))
         violations.extend(self._check_leader_append_only(cluster))
         violations.extend(self._check_log_matching(cluster))
         violations.extend(self._check_leader_completeness(cluster))
         return tuple(violations)
+
+    def _require_terms_do_not_go_backwards(self, cluster: ClusterState) -> None:
+        for node in cluster.nodes:
+            previous = self._highest_terms.get(node.node_id)
+            if previous is not None and node.current_term < previous:
+                raise CheckerReuseDetected(
+                    node_id=node.node_id,
+                    previous_term=previous,
+                    observed_term=node.current_term,
+                )
+            self._highest_terms[node.node_id] = node.current_term
 
     def _check_election_safety(self, cluster: ClusterState) -> list[Violation]:
         violations: list[Violation] = []
