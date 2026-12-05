@@ -142,6 +142,90 @@ def test_a_duplicate_acknowledgement_from_one_peer_cannot_commit_alone() -> None
     assert node.commit_index == 0
 
 
+def _node_holding(name: str, peers: tuple[str, ...], count: int) -> RaftNode:
+    node, _, _ = build_node(name=name, peers=peers)
+    node.receive(
+        _append(
+            term=1,
+            entries=tuple(_entry(1, index, f"e{index}".encode()) for index in range(1, count + 1)),
+        )
+    )
+    return node
+
+
+def test_a_longer_divergent_tail_does_not_inflate_match_index() -> None:
+    leader, clock, network = _become_leader(peers=("n2",))
+    leader._current_term = 3
+    leader._log = (
+        LogEntry(term=1, index=1, command=b"e1"),
+        LogEntry(term=1, index=2, command=b"e2"),
+        LogEntry(term=1, index=3, command=b"e3"),
+    )
+    leader._next_index["n2"] = 4
+    follower = _node_holding("n2", ("n1",), 5)
+
+    clock.fire_latest()
+    heartbeat = network.to("n2")[-1]
+    assert isinstance(heartbeat, AppendEntries)
+    assert heartbeat.prev_log_index == 3
+    assert heartbeat.entries == ()
+
+    reply = follower.receive(heartbeat)
+    assert isinstance(reply, AppendEntriesResponse)
+    assert reply.success is True
+    assert reply.acknowledged_index == 3
+
+    leader.receive(reply)
+
+    assert leader.match_index["n2"] == 3
+    assert leader.next_index["n2"] == 4
+
+
+def test_a_phantom_acknowledgement_cannot_complete_a_quorum() -> None:
+    leader, clock, network = _become_leader(peers=("n2", "n3", "n4", "n5"))
+    leader._current_term = 3
+    leader._log = (
+        LogEntry(term=1, index=1, command=b"e1"),
+        LogEntry(term=1, index=2, command=b"e2"),
+        LogEntry(term=1, index=3, command=b"e3"),
+    )
+    leader._next_index = dict.fromkeys(("n2", "n3", "n4", "n5"), 4)
+    phantom = _node_holding("n2", ("n1", "n3", "n4", "n5"), 5)
+    real = _node_holding("n3", ("n1", "n2", "n4", "n5"), 3)
+    spare = _node_holding("n4", ("n1", "n2", "n3", "n5"), 3)
+
+    clock.fire_latest()
+    heartbeat = network.to("n2")[-1]
+    assert isinstance(heartbeat, AppendEntries)
+    for follower in (phantom, real):
+        answer = follower.receive(heartbeat)
+        assert isinstance(answer, AppendEntriesResponse)
+        assert answer.success is True
+        leader.receive(answer)
+
+    index = leader.submit(b"create /x")
+    assert index == 4
+    assert leader.commit_index == 0
+
+    catch_up = network.to("n3")[-1]
+    assert isinstance(catch_up, AppendEntries)
+    answer = real.receive(catch_up)
+    assert isinstance(answer, AppendEntriesResponse)
+    assert answer.success is True
+    leader.receive(answer)
+
+    assert leader.commit_index == 0
+
+    control = network.to("n4")[-1]
+    assert isinstance(control, AppendEntries)
+    answer = spare.receive(control)
+    assert isinstance(answer, AppendEntriesResponse)
+    assert answer.success is True
+    leader.receive(answer)
+
+    assert leader.commit_index == index
+
+
 def test_an_entry_from_a_previous_term_is_not_committed_by_counting_replicas() -> None:
     node, _, _ = _become_leader(peers=("n2", "n3", "n4"))
     node._current_term = 4

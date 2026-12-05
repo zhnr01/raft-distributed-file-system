@@ -322,7 +322,7 @@ class RaftNode:
                 voter_id=self._node_id,
                 success=True,
                 conflict_index=0,
-                acknowledged_index=self._last_log_index(),
+                acknowledged_index=message.prev_log_index + len(message.entries),
             ),
         )
 
