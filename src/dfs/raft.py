@@ -95,6 +95,13 @@ class RaftNode:
     def match_index(self) -> dict[str, int]:
         return dict(self._match_index)
 
+    def stop(self) -> None:
+        for timer in (self._election_timer, self._heartbeat_timer):
+            if timer is not None:
+                timer.cancel()
+        self._election_timer = None
+        self._heartbeat_timer = None
+
     def submit(self, command: bytes) -> int:
         if self._role is not Role.LEADER:
             raise ValueError(f"node {self._node_id} cannot accept commands as {self._role.value}")

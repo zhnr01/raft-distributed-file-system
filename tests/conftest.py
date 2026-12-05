@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from dfs.clock import Callback, Timer
 from dfs.network import Message
@@ -7,7 +8,7 @@ from dfs.raft import RaftNode
 from dfs.sim.network import NetworkConditions
 from dfs.sim.simulation import Simulation
 from dfs.state import ClusterState, Role
-from dfs.storage import PersistentState, Storage
+from dfs.storage import FileStorage, PersistentState, Storage
 
 PING_LIMIT = 6
 ELECTION_TIMEOUT_MIN = 150
@@ -167,16 +168,18 @@ class ElectionOutcome:
 
 
 class Cluster:
-    def __init__(self, seed: int, size: int = 3) -> None:
+    def __init__(self, seed: int, size: int = 3, storage_dir: Path | None = None) -> None:
         self.simulation = Simulation(
             seed=seed, conditions=NetworkConditions(min_delay=1, max_delay=5)
         )
         self.names = tuple(f"n{index}" for index in range(1, size + 1))
         self.nodes: dict[str, RaftNode] = {}
-        self.storages: dict[str, MemoryStorage] = {name: MemoryStorage() for name in self.names}
+        self._storage_dir = storage_dir
+        self.storages: dict[str, Storage] = {}
         for name in self.names:
-            self.nodes[name] = self._build(name)
-            self.simulation.register(name, self._handler_for(name))
+            self.storages[name] = self._fresh_storage(name)
+            self.nodes[name] = self._build(name, self.storages[name])
+            self.simulation.register(name, self._handler_for(name), self.nodes[name].stop)
         self.simulation.observe(self.snapshot)
 
     def _handler_for(self, name: str) -> Callable[[Message], None]:
@@ -185,13 +188,18 @@ class Cluster:
 
         return receive
 
-    def _build(self, name: str) -> RaftNode:
+    def _fresh_storage(self, name: str) -> Storage:
+        if self._storage_dir is None:
+            return MemoryStorage()
+        return FileStorage(self._storage_dir / f"{name}.state")
+
+    def _build(self, name: str, storage: Storage) -> RaftNode:
         return RaftNode(
             node_id=name,
             peers=tuple(other for other in self.names if other != name),
             clock=self.simulation.clock,
             network=self.simulation.network,
-            storage=self.storages[name],
+            storage=storage,
             election_timeout_min=ELECTION_TIMEOUT_MIN,
             election_timeout_max=ELECTION_TIMEOUT_MAX,
             heartbeat_interval=HEARTBEAT_INTERVAL,
@@ -199,8 +207,12 @@ class Cluster:
         )
 
     def restart(self, name: str) -> None:
-        self.nodes[name] = self._build(name)
-        self.simulation.restart(name)
+        if self.simulation.is_running(name):
+            raise ValueError(f"node {name} is running; crash it before restarting")
+        if self._storage_dir is not None:
+            self.storages[name] = self._fresh_storage(name)
+        self.nodes[name] = self._build(name, self.storages[name])
+        self.simulation.restart(name, self._handler_for(name), self.nodes[name].stop)
 
     def crash(self, name: str) -> None:
         self.simulation.crash(name)

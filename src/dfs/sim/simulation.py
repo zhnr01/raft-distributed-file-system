@@ -9,6 +9,7 @@ from dfs.state import ClusterState
 
 ReceiveHandler = Callable[[Message], None]
 Observer = Callable[[], ClusterState]
+StopHandler = Callable[[], None]
 
 
 class Simulation:
@@ -18,6 +19,7 @@ class Simulation:
         self.clock = SimClock()
         self.network = SimNetwork(self.clock, self._random, conditions, self._is_reachable)
         self._handlers: dict[str, ReceiveHandler] = {}
+        self._stops: dict[str, StopHandler | None] = {}
         self._crashed: set[str] = set()
         self._observer: Observer | None = None
         self._checker = InvariantChecker()
@@ -31,10 +33,11 @@ class Simulation:
     def random(self) -> Random:
         return self._random
 
-    def register(self, name: str, handler: ReceiveHandler) -> None:
+    def register(self, name: str, handler: ReceiveHandler, stop: StopHandler | None = None) -> None:
         if name in self._handlers:
             raise ValueError(f"node {name} is already registered")
         self._handlers[name] = handler
+        self._stops[name] = stop
 
     def observe(self, observer: Observer) -> None:
         self._observer = observer
@@ -42,9 +45,21 @@ class Simulation:
     def crash(self, name: str) -> None:
         self._require_registered(name)
         self._crashed.add(name)
+        stop = self._stops[name]
+        if stop is not None:
+            stop()
 
-    def restart(self, name: str) -> None:
+    def restart(
+        self,
+        name: str,
+        handler: ReceiveHandler | None = None,
+        stop: StopHandler | None = None,
+    ) -> None:
         self._require_registered(name)
+        if handler is not None:
+            self._handlers[name] = handler
+        if stop is not None:
+            self._stops[name] = stop
         self._crashed.discard(name)
 
     def is_running(self, name: str) -> bool:

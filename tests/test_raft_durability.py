@@ -178,8 +178,8 @@ def test_a_restarted_node_does_not_vote_twice_in_the_same_term(tmp_path: Path) -
     assert _granted_vote(revived, 5, "n3") is False
 
 
-def test_a_restarted_node_holds_its_committed_entries_before_any_repair() -> None:
-    cluster = Cluster(seed=4417)
+def test_a_restarted_node_holds_its_committed_entries_before_any_repair(tmp_path: Path) -> None:
+    cluster = Cluster(seed=4417, storage_dir=tmp_path)
     cluster.run(200)
     leader_name = cluster.leader().node_id
     doomed = tuple(name for name in cluster.names if name != leader_name)[0]
@@ -197,8 +197,8 @@ def test_a_restarted_node_holds_its_committed_entries_before_any_repair() -> Non
     assert cluster.nodes[doomed].log[:committed_index] == expected
 
 
-def test_a_node_killed_mid_replication_is_repaired_by_the_leader() -> None:
-    cluster = Cluster(seed=4417)
+def test_a_node_killed_mid_replication_is_repaired_by_the_leader(tmp_path: Path) -> None:
+    cluster = Cluster(seed=4417, storage_dir=tmp_path)
     cluster.run(200)
     leader = cluster.leader()
     leader_name = leader.node_id
@@ -221,8 +221,8 @@ def test_a_node_killed_mid_replication_is_repaired_by_the_leader() -> None:
     assert survived[: len(committed_entries)] == committed_entries
 
 
-def test_a_restarted_follower_is_taught_the_commit_index_again() -> None:
-    cluster = Cluster(seed=4417)
+def test_a_restarted_follower_is_taught_the_commit_index_again(tmp_path: Path) -> None:
+    cluster = Cluster(seed=4417, storage_dir=tmp_path)
     cluster.run(200)
     leader_name = cluster.leader().node_id
     doomed = tuple(name for name in cluster.names if name != leader_name)[0]
