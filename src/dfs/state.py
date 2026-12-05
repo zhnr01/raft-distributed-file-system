@@ -39,6 +39,10 @@ class NodeState:
     def __post_init__(self) -> None:
         if not isinstance(self.node_id, str) or not self.node_id:
             raise ValueError(f"node_id must be a non-empty string, got {self.node_id!r}")
+        if not isinstance(self.role, Role):
+            raise TypeError(
+                f"node {self.node_id} reports role {self.role!r}, which is not a {Role.__name__}"
+            )
         _reject_non_integer("current_term", self.current_term)
         _reject_non_integer("commit_index", self.commit_index)
         if self.current_term < 0:

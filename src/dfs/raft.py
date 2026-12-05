@@ -295,6 +295,8 @@ class RaftNode:
         return request.last_log_index >= self._last_log_index()
 
     def _on_request_vote_response(self, response: RequestVoteResponse) -> None:
+        if response.voter_id not in self._peers:
+            return
         if response.term > self._current_term:
             self._become_follower(response.term)
             return
@@ -324,7 +326,7 @@ class RaftNode:
         self._role = Role.FOLLOWER
         self._start_election_timer()
 
-        if not self._predecessor_matches(message):
+        if not self._predecessor_matches(message) or not self._batch_is_contiguous(message):
             return self._answer_leader(
                 message.leader_id,
                 AppendEntriesResponse(
@@ -358,6 +360,14 @@ class RaftNode:
                 return entry.term == message.prev_log_term
         return False
 
+    def _batch_is_contiguous(self, message: AppendEntries) -> bool:
+        expected = message.prev_log_index + 1
+        for entry in message.entries:
+            if entry.index != expected:
+                return False
+            expected += 1
+        return True
+
     def _store_entries(self, message: AppendEntries) -> None:
         by_index = {entry.index: entry for entry in self._log}
 
@@ -383,6 +393,8 @@ class RaftNode:
         return response
 
     def _on_append_entries_response(self, response: AppendEntriesResponse) -> None:
+        if response.voter_id not in self._peers:
+            return
         if response.term > self._current_term:
             self._become_follower(response.term)
             return

@@ -42,6 +42,12 @@ class PersistentState:
                     f"persisted log indices are not strictly increasing: "
                     f"{previous} then {entry.index}"
                 )
+            if entry.term > self.current_term:
+                raise ValueError(
+                    f"persisted entry {entry.index} has term {entry.term}, above "
+                    f"current_term {self.current_term}; a node adopts a term before "
+                    "it stores an entry"
+                )
             previous = entry.index
 
 

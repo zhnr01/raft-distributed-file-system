@@ -181,3 +181,12 @@ def test_a_state_file_with_a_broken_envelope_is_refused(tmp_path: Path, document
 
     with pytest.raises(StorageCorrupted):
         FileStorage(path).load()
+
+
+def test_a_persisted_entry_term_above_the_current_term_is_rejected() -> None:
+    with pytest.raises(ValueError, match="above current_term"):
+        PersistentState(
+            current_term=1,
+            voted_for=None,
+            log=(LogEntry(term=2, index=1, command=b""),),
+        )

@@ -120,3 +120,14 @@ def test_an_empty_node_id_is_rejected() -> None:
 def test_the_error_names_the_offending_node() -> None:
     with pytest.raises(ValueError, match="n7"):
         _cluster(_node("n1"), _node("n7", -4))
+
+
+def test_a_role_that_is_not_a_role_is_rejected() -> None:
+    with pytest.raises(TypeError, match="role"):
+        NodeState(
+            node_id="n1",
+            current_term=1,
+            role="leader",  # type: ignore[arg-type]
+            log=(),
+            commit_index=0,
+        )
