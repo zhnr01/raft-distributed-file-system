@@ -1,4 +1,5 @@
-from collections.abc import Callable
+import hashlib
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +16,10 @@ ELECTION_TIMEOUT_MIN = 150
 ELECTION_TIMEOUT_MAX = 300
 HEARTBEAT_INTERVAL = 50
 TICK = 10
+TRANSCRIPT_SIZE = 5
+TRANSCRIPT_TICKS = 200
+TRANSCRIPT_SUBMIT_AT = (40, 80, 120, 160)
+TRANSCRIPT_CONDITIONS = NetworkConditions(min_delay=1, max_delay=4, drop_probability=0.05)
 
 
 class MemoryStorage:
@@ -168,9 +173,18 @@ class ElectionOutcome:
 
 
 class Cluster:
-    def __init__(self, seed: int, size: int = 3, storage_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        seed: int,
+        size: int = 3,
+        storage_dir: Path | None = None,
+        conditions: NetworkConditions | None = None,
+    ) -> None:
         self.simulation = Simulation(
-            seed=seed, conditions=NetworkConditions(min_delay=1, max_delay=5)
+            seed=seed,
+            conditions=conditions
+            if conditions is not None
+            else NetworkConditions(min_delay=1, max_delay=5),
         )
         self.names = tuple(f"n{index}" for index in range(1, size + 1))
         self.nodes: dict[str, RaftNode] = {}
@@ -203,7 +217,7 @@ class Cluster:
             election_timeout_min=ELECTION_TIMEOUT_MIN,
             election_timeout_max=ELECTION_TIMEOUT_MAX,
             heartbeat_interval=HEARTBEAT_INTERVAL,
-            random=self.simulation.random,
+            random=self.simulation.rng(f"node:{name}"),
         )
 
     def restart(self, name: str) -> None:
@@ -250,3 +264,52 @@ def elect(seed: int, size: int = 3, ticks: int = 200) -> ElectionOutcome:
     cluster = Cluster(seed, size)
     cluster.run(ticks)
     return ElectionOutcome(seed=seed, leaders=cluster.leaders(), top_term=cluster.top_term())
+
+
+@dataclass(frozen=True)
+class TranscriptRow:
+    tick: int
+    node: str
+    role: str
+    term: int
+    commit: int
+    log_length: int
+
+
+def require_non_empty(rows: Iterable[TranscriptRow]) -> tuple[TranscriptRow, ...]:
+    resolved = tuple(rows)
+    if not resolved:
+        raise ValueError("empty transcript: the fingerprint would hash nothing")
+    return resolved
+
+
+def run_cluster_transcript(
+    seed: int,
+    size: int = TRANSCRIPT_SIZE,
+    ticks: int = TRANSCRIPT_TICKS,
+) -> tuple[TranscriptRow, ...]:
+    """Per-tick Raft state for every node, so a digest over this sees elections,
+    terms, commits and replication — not just that two messages crossed."""
+    cluster = Cluster(seed, size=size, conditions=TRANSCRIPT_CONDITIONS)
+    rows: list[TranscriptRow] = []
+    for tick in range(1, ticks + 1):
+        cluster.simulation.run_until(tick * TICK)
+        if tick in TRANSCRIPT_SUBMIT_AT and len(cluster.leaders()) == 1:
+            cluster.submit(f"command-{tick}".encode())
+        for name in cluster.names:
+            node = cluster.nodes[name]
+            rows.append(
+                TranscriptRow(
+                    tick=tick,
+                    node=name,
+                    role=node.role.value,
+                    term=node.current_term,
+                    commit=node.commit_index,
+                    log_length=len(node.log),
+                )
+            )
+    return require_non_empty(rows)
+
+
+def transcript_digest(seed: int) -> str:
+    return hashlib.sha256(repr(run_cluster_transcript(seed)).encode()).hexdigest()[:16]

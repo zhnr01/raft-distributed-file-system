@@ -11,13 +11,17 @@ ReceiveHandler = Callable[[Message], None]
 Observer = Callable[[], ClusterState]
 StopHandler = Callable[[], None]
 
+NETWORK_STREAM = "network"
+
 
 class Simulation:
     def __init__(self, seed: int, conditions: NetworkConditions | None = None) -> None:
         self._seed = seed
-        self._random = Random(seed)
+        self._streams: dict[str, Random] = {}
         self.clock = SimClock()
-        self.network = SimNetwork(self.clock, self._random, conditions, self._is_reachable)
+        self.network = SimNetwork(
+            self.clock, self.rng(NETWORK_STREAM), conditions, self._is_reachable
+        )
         self._handlers: dict[str, ReceiveHandler] = {}
         self._stops: dict[str, StopHandler | None] = {}
         self._crashed: set[str] = set()
@@ -29,9 +33,12 @@ class Simulation:
     def seed(self) -> int:
         return self._seed
 
-    @property
-    def random(self) -> Random:
-        return self._random
+    def rng(self, stream: str) -> Random:
+        """A deterministic PRNG per consumer, so one node's draws cannot shift
+        another node's election timeout or the network's loss decisions."""
+        if stream not in self._streams:
+            self._streams[stream] = Random(f"{self._seed}:{stream}")
+        return self._streams[stream]
 
     def register(self, name: str, handler: ReceiveHandler, stop: StopHandler | None = None) -> None:
         if name in self._handlers:

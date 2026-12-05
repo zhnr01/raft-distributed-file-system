@@ -27,27 +27,42 @@ def test_partition_does_not_consume_randomness() -> None:
 
     unpartitioned = Simulation(seed=99, conditions=conditions)
     unpartitioned.network.send("a", "b", "probe")
-    expected = unpartitioned.random.random()
+    expected = unpartitioned.rng("network").random()
 
     partitioned = Simulation(seed=99, conditions=conditions)
     partitioned.network.partition({"a"}, {"c"})
     partitioned.network.send("a", "c", "blocked")
     partitioned.network.send("a", "b", "probe")
 
-    assert partitioned.random.random() == expected
+    assert partitioned.rng("network").random() == expected
 
 
-def test_the_harness_owns_exactly_one_prng() -> None:
+def test_each_node_owns_a_prng_stream_and_so_does_the_network() -> None:
     simulation = Simulation(seed=7)
 
-    assert simulation.network.shares_randomness_with(simulation.random)
+    assert simulation.rng("node:n1") is simulation.rng("node:n1")
+    assert simulation.rng("node:n1") is not simulation.rng("node:n2")
+    assert simulation.rng("node:n1") is not simulation.rng("network")
+    assert simulation.network.shares_randomness_with(simulation.rng("network"))
+    assert not simulation.network.shares_randomness_with(simulation.rng("node:n1"))
+
+
+def test_a_nodes_stream_is_derived_from_the_seed_and_its_name_only() -> None:
+    first = Simulation(seed=4417)
+    second = Simulation(seed=4417)
+
+    first.rng("network").random()
+    first.rng("network").random()
+
+    expected = Random("4417:node:n1").random()
+    assert second.rng("node:n1").random() == expected
 
 
 def test_the_reported_seed_is_the_seed_that_drives_the_run() -> None:
     simulation = Simulation(seed=4417)
 
     assert simulation.seed == 4417
-    assert simulation.random.random() == Random(4417).random()
+    assert simulation.rng("network").random() == Random("4417:network").random()
 
 
 def test_a_value_keyed_transcript_is_identical_across_runs() -> None:

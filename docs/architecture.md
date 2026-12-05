@@ -58,9 +58,16 @@ definitions; the core never depends on the storage, client, or adaptive layers.
 | Network | `src/dfs/network.py` | `src/dfs/sim/network.py` (`SimNetwork`) | `src/dfs/transport.py` (gRPC, U0) |
 | Storage | `src/dfs/storage.py` | in-memory double in the tests | `FileStorage` in `src/dfs/storage.py` |
 
-Run wiring: `src/dfs/sim/simulation.py` (`Simulation`) owns the seed and the one
-PRNG, constructs the clock and network, and routes deliveries to registered
-nodes by name.
+Run wiring: `src/dfs/sim/simulation.py` (`Simulation`) owns the seed, derives one
+PRNG stream per consumer (a stream per node plus one for the network), constructs
+the clock and network, and routes deliveries to registered nodes by name. The
+streams are independent on purpose: a draw made by one node's election timeout
+must not shift another node's timeout or the network's loss decision.
+
+The determinism fingerprint hashes a cluster transcript, not a message exchange:
+role, term, commit index and log length for every node on every tick. A ping
+exchange under loss can produce zero records on a given seed, which is a valid
+run and useless evidence; an empty transcript is rejected instead.
 
 The protocols live in `src/dfs/`, deliberately NOT in `src/dfs/sim/`: the Raft
 core imports the interface and must never import the simulator (a separation the
