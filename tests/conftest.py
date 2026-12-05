@@ -217,6 +217,12 @@ class Cluster:
     def crash(self, name: str) -> None:
         self.simulation.crash(name)
 
+    def partition(self, left: set[str], right: set[str]) -> None:
+        self.simulation.network.partition(left, right)
+
+    def heal(self) -> None:
+        self.simulation.network.heal()
+
     def snapshot(self) -> ClusterState:
         return ClusterState(nodes=tuple(self.nodes[name].state() for name in self.names))
 

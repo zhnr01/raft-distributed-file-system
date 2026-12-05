@@ -231,6 +231,8 @@ class RaftNode:
 
         self._role = Role.FOLLOWER
         self._votes = set()
+        if self._election_timer is None:
+            self._start_election_timer()
 
     def _last_log_index(self) -> int:
         return self._log[-1].index if self._log else 0
@@ -396,8 +398,20 @@ class RaftNode:
             self._advance_commit_index()
             return
 
-        self._next_index[peer] = max(1, response.conflict_index)
+        self._next_index[peer] = self._backtracked_next_index(peer, response.conflict_index)
         self._send_append_entries(peer)
+
+    def _backtracked_next_index(self, peer: str, conflict_index: int) -> int:
+        """The follower reports its own log length, which can sit at or above the
+        index that just failed; without a step back the retry repeats itself."""
+        return max(
+            1,
+            min(
+                self._next_index[peer] - 1,
+                conflict_index,
+                self._last_log_index() + 1,
+            ),
+        )
 
     def _advance_commit_index(self) -> None:
         for index in range(self._last_log_index(), self._commit_index, -1):

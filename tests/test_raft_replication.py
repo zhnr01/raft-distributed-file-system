@@ -290,6 +290,30 @@ def test_a_rejected_append_moves_next_index_back_and_retries() -> None:
     assert retried[0].entries == (LogEntry(term=1, index=2, command=b"b"),)
 
 
+def test_a_refusal_that_repeats_the_leaders_last_index_still_moves_back() -> None:
+    node, _, network = _become_leader()
+    node._current_term = 2
+    node._log = (
+        LogEntry(term=2, index=1, command=b"a"),
+        LogEntry(term=2, index=2, command=b"b"),
+    )
+    node._next_index["n2"] = 3
+    sent_before = len(network.to("n2"))
+
+    node.receive(
+        AppendEntriesResponse(
+            term=2, voter_id="n2", success=False, conflict_index=3, acknowledged_index=0
+        )
+    )
+
+    assert node.next_index["n2"] == 2
+    retried = network.to("n2")[sent_before:]
+    assert len(retried) == 1
+    assert isinstance(retried[0], AppendEntries)
+    assert retried[0].prev_log_index == 1
+    assert retried[0].entries == (LogEntry(term=2, index=2, command=b"b"),)
+
+
 def test_a_follower_with_a_divergent_tail_is_corrected_not_truncated_blindly() -> None:
     node, _, _ = build_node()
     node.receive(_append(entries=(_entry(1, 1, b"a"), _entry(1, 2, b"b"))))

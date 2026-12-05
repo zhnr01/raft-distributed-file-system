@@ -187,3 +187,29 @@ def test_a_higher_term_append_entries_always_wins(role: Role) -> None:
     node.receive(_append(term=node.current_term + 2, leader="n3"))
 
     assert node.role is Role.FOLLOWER
+
+
+def test_a_leader_deposed_by_a_higher_term_response_keeps_an_election_timer() -> None:
+    node, clock, network = build_node()
+    clock.fire_every_live_timer()
+    node.receive(RequestVoteResponse(term=node.current_term, voter_id="n2", vote_granted=True))
+    assert any(isinstance(message, AppendEntries) for message in network.to("n2")), (
+        "the vote must have made this node a leader"
+    )
+    deposed_at = node.current_term
+
+    node.receive(
+        AppendEntriesResponse(
+            term=deposed_at + 4,
+            voter_id="n3",
+            success=False,
+            conflict_index=0,
+            acknowledged_index=0,
+        )
+    )
+    assert node.current_term == deposed_at + 4
+
+    clock.fire_every_live_timer()
+
+    assert node.role is Role.CANDIDATE
+    assert node.current_term == deposed_at + 5
