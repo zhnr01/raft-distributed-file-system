@@ -144,8 +144,8 @@ be on the message.
 | Durable boundary | `src/dfs/storage.py` | `PersistentState` — the three fields Figure 2 calls persistent: term, vote, log |
 | The port | `src/dfs/storage.py` | `Storage` protocol (`save`/`load`); the core never imports a path or a file API |
 | The file | `src/dfs/storage.py` | `FileStorage` — temp file, flush, fsync, atomic replace, sha256 over the payload |
-| Persist point | `src/dfs/raft.py` | `_persist()` — no-ops when durable state is unchanged, so a heartbeat does not rewrite the file |
-| The ordering rule | `src/dfs/raft.py` | every `_persist()` call sits BEFORE the reply is sent, never after |
+| Persist point | `src/dfs/raft.py` | `_persist()` — no-ops when durable state is unchanged, so a heartbeat does not rewrite the file; on a failed save it restores the three durable fields from the last good state and re-raises |
+| The ordering rule | `src/dfs/raft.py` | every `_persist()` call sits BEFORE the reply is sent, never after; the candidate role is taken only after its term is durable |
 
 Two limits are worth stating plainly. `commit_index` is **not** persisted: a
 restarted node comes back as a follower that does not know what was committed and is

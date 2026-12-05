@@ -190,5 +190,19 @@ class FileStorage:
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary, self._path)
+            _fsync_directory(self._path.parent)
         finally:
             temporary.unlink(missing_ok=True)
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Make the rename itself durable, not just the bytes it points at."""
+    try:
+        handle = os.open(directory, os.O_RDONLY)
+    except OSError:
+        # Windows cannot open a directory for fsync; the replace is still atomic.
+        return
+    try:
+        os.fsync(handle)
+    finally:
+        os.close(handle)

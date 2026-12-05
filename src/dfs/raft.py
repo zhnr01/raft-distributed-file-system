@@ -159,7 +159,13 @@ class RaftNode:
         )
         if state == self._durable:
             return
-        self._storage.save(state)
+        try:
+            self._storage.save(state)
+        except Exception:
+            self._current_term = self._durable.current_term
+            self._voted_for = self._durable.voted_for
+            self._log = self._durable.log
+            raise
         self._durable = state
 
     def _cluster_size(self) -> int:
@@ -179,11 +185,11 @@ class RaftNode:
         self._become_candidate()
 
     def _become_candidate(self) -> None:
-        self._role = Role.CANDIDATE
         self._current_term += 1
         self._voted_for = self._node_id
         self._persist()
 
+        self._role = Role.CANDIDATE
         self._votes = {self._node_id}
         self._start_election_timer()
         if len(self._votes) >= self._quorum():
