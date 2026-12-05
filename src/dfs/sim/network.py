@@ -14,20 +14,15 @@ class NetworkConditions:
     min_delay: int = 1
     max_delay: int = 1
     drop_probability: float = 0.0
+    duplicate_probability: float = 0.0
 
     def __post_init__(self) -> None:
         _require_delay("min_delay", self.min_delay)
         _require_delay("max_delay", self.max_delay)
         if self.max_delay < self.min_delay:
             raise ValueError("max_delay must not be less than min_delay")
-        if isinstance(self.drop_probability, bool) or not isinstance(
-            self.drop_probability, (int, float)
-        ):
-            raise TypeError(
-                f"drop_probability must be a number, not {type(self.drop_probability).__name__}"
-            )
-        if not 0.0 <= self.drop_probability <= 1.0:
-            raise ValueError("drop_probability must be between 0.0 and 1.0")
+        _require_probability("drop_probability", self.drop_probability)
+        _require_probability("duplicate_probability", self.duplicate_probability)
 
 
 def _require_delay(name: str, value: int) -> None:
@@ -37,6 +32,13 @@ def _require_delay(name: str, value: int) -> None:
         )
     if value < 0:
         raise ValueError(f"{name} must not be negative")
+
+
+def _require_probability(name: str, value: float) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{name} must be a number, not {type(value).__name__}")
+    if not 0.0 <= value <= 1.0:
+        raise ValueError(f"{name} must be between 0.0 and 1.0")
 
 
 @dataclass
@@ -69,6 +71,7 @@ class SimNetwork:
         self._dropped_unreachable = 0
         self._dropped_partition = 0
         self._dropped_loss = 0
+        self._duplicated = 0
 
     def subscribe(self, handler: DeliveryHandler) -> None:
         self._handlers.append(handler)
@@ -77,6 +80,8 @@ class SimNetwork:
         return self._random is random
 
     def partition(self, left: set[str], right: set[str]) -> None:
+        if not left or not right:
+            raise ValueError("a partition needs two non-empty sides; an empty side blocks nothing")
         overlap = left & right
         if overlap:
             raise ValueError(f"partition sides must be disjoint; both contain {sorted(overlap)}")
@@ -98,6 +103,14 @@ class SimNetwork:
             return
         delay = self._random.randint(self._conditions.min_delay, self._conditions.max_delay)
         self._clock.schedule(delay, lambda: self._deliver(sender, recipient, message))
+
+        probability = self._conditions.duplicate_probability
+        if probability > 0.0 and self._random.random() < probability:
+            self._duplicated += 1
+            duplicate_delay = self._random.randint(
+                self._conditions.min_delay, self._conditions.max_delay
+            )
+            self._clock.schedule(duplicate_delay, lambda: self._deliver(sender, recipient, message))
 
     @property
     def sent(self) -> int:
@@ -123,6 +136,10 @@ class SimNetwork:
     def dropped_loss(self) -> int:
         return self._dropped_loss
 
+    @property
+    def duplicated(self) -> int:
+        return self._duplicated
+
     def _accepts(self, recipient: str) -> bool:
         return self._reachable is None or self._reachable(recipient)
 
@@ -134,5 +151,5 @@ class SimNetwork:
             self._dropped_partition += 1
             return
         self._delivered += 1
-        for handler in self._handlers:
+        for handler in tuple(self._handlers):
             handler(recipient, message)

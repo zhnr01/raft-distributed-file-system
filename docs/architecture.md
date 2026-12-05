@@ -75,6 +75,14 @@ project enforces with a grep check in its build harness).
 `SimNetwork` keeps no queue of its own — it schedules deliveries onto the clock's
 queue, so exactly one component decides event order.
 
+### The transport contract
+
+`dfs.network.Network.send` is one-way and best-effort: it returns nothing and must
+not raise because a message was lost, duplicated or arrived late. Loss is the
+network's business, and Raft learns of it only through an unanswered RPC. The
+simulator implements that contract, and `dfs.transport` is the gRPC adapter for a
+real process (U7). The Raft core imports the protocol, never the adapter.
+
 ### Code pointers — the safety invariants (U2)
 
 | Piece | Lives in | Notes |

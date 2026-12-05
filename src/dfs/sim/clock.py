@@ -21,6 +21,8 @@ class Timer:
         self._cancelled = True
 
     def fire(self) -> None:
+        if self._cancelled:
+            return
         self._callback()
 
 
