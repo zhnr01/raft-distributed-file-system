@@ -51,6 +51,7 @@ class Simulation:
         self._crashed: set[str] = set()
         self._observer: Observer | None = None
         self._checker = InvariantChecker()
+        self._driving = False
         self.network.subscribe(self._dispatch)
 
     @property
@@ -100,6 +101,14 @@ class Simulation:
         return name not in self._crashed
 
     def step(self) -> bool:
+        self._reject_reentry("step")
+        self._driving = True
+        try:
+            return self._step_once()
+        finally:
+            self._driving = False
+
+    def _step_once(self) -> bool:
         fired = self.clock.step()
         if fired:
             self._events_fired += 1
@@ -109,17 +118,28 @@ class Simulation:
         return fired
 
     def run_until(self, deadline: int) -> None:
+        self._reject_reentry("run_until")
         if deadline < self.clock.now():
             raise ValueError("deadline must not precede the current time")
-        self._events_fired = 0
-        self._check_invariants()
-        while True:
-            due = self.clock.next_due()
-            if due is None or due > deadline:
-                break
-            self.step()
-        self.clock.advance(deadline - self.clock.now())
-        self._check_invariants()
+        self._driving = True
+        try:
+            self._events_fired = 0
+            self._check_invariants()
+            while True:
+                due = self.clock.next_due()
+                if due is None or due > deadline:
+                    break
+                self._step_once()
+            self.clock.advance(deadline - self.clock.now())
+            self._check_invariants()
+        finally:
+            self._driving = False
+
+    def _reject_reentry(self, operation: str) -> None:
+        if self._driving:
+            raise RuntimeError(
+                f"{operation} is already running; a callback must not drive the simulation"
+            )
 
     def _require_registered(self, name: str) -> None:
         if name not in self._handlers:
